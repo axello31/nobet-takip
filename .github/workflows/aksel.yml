@@ -1,0 +1,56 @@
+name: Gökhan Aksel nöbetleri (widget)
+
+# data.json her güncellendiğinde, Gökhan Aksel'in nöbetlerini küçük aksel.json dosyasına yazar.
+# iPhone widget'ı bu küçük dosyayı okur (data.json widget için fazla büyük).
+on:
+  push:
+    paths:
+      - data.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  aksel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: aksel.json üret
+        run: |
+          python3 - <<'EOF'
+          import json, datetime
+          DOCTOR = "GÖKHAN AKSEL"
+          data = json.load(open("data.json", encoding="utf-8"))
+          seen = {}
+          for month in data.values():
+              for lst in month.get("lists", {}).values():
+                  for e in lst:
+                      if e.get("doctor", "").strip().upper() != DOCTOR:
+                          continue
+                      v = seen.setdefault(e["date"], {"day": False, "night": False})
+                      if e.get("shift") in ("aksam", "sorumluluk_gece"):
+                          v["night"] = True
+                      else:
+                          v["day"] = True
+          # g = gündüz 8 saat (08:30-17:30), n = 24 saat (gündüz + gece)
+          days = {d: ("n" if v["night"] else "g") for d, v in sorted(seen.items())}
+          out = {"doctor": DOCTOR, "days": days}
+          old = None
+          try:
+              old = json.load(open("aksel.json", encoding="utf-8"))
+          except Exception:
+              pass
+          if old is None or old.get("days") != days:
+              out["updated"] = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+              json.dump(out, open("aksel.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+          EOF
+      - name: Değiştiyse kaydet
+        run: |
+          if [ -n "$(git status --porcelain aksel.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+            git add aksel.json
+            git commit -m "aksel.json güncelle"
+            git push
+          fi
